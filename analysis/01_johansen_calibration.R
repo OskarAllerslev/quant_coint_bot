@@ -5,7 +5,7 @@ library(jsonlite)
 # --- 1. SETUP ---
 tickers <- c("CVX", "XOM", "COP") # Energi Sektor Basket
 start_date <- Sys.Date() - 365    # 1 års lookback
-config_path <- "../config/strategy_params.json"
+config_path <- "config/strategy_params.json"
 
 print(paste("Henter data for:", paste(tickers, collapse=", ")))
 
@@ -35,8 +35,14 @@ jotest <- ca.jo(log_prices, type = "trace", K = 2, ecdet = "const")
 raw_weights <- jotest@V[, 1]
 norm_weights <- raw_weights / raw_weights[1]
 
+# vi finder vægte og konstant
+n_assets <- length(tickers)
+asset_weights <- norm_weights[1:n_assets]
+intercept <- norm_weights[n_assets + 1]
+
+
 # Beregn det historiske spread for at finde Mean og Std Dev
-spread_series <- as.matrix(log_prices) %*% norm_weights
+spread_series <- (as.matrix(log_prices) %*% asset_weights) + intercept
 spread_mean <- mean(spread_series)
 spread_std  <- sd(spread_series)
 
