@@ -1,0 +1,19 @@
+# Data
+data/
+*.csv
+*.rds
+
+# Logs
+logs/
+*.log
+
+# System files
+.DS_Store
+.Rproj.user
+.Rhistory
+.RData
+__pycache__/
+*.pyc
+
+# Config (Hvis du har API keys i filer, ignorer dem - men params.json er ok)
+# config/secrets.json
