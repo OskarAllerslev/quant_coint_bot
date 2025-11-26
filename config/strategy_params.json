@@ -1,10 +1,10 @@
 {
-  "last_updated": "2025-11-25 19:18:15.928384",
+  "last_updated": "2025-11-26 15:50:29.112462",
   "tickers": ["CVX", "XOM", "COP"],
-  "hedge_ratios": [1, -1.4038, -0.9597, 5.9228],
-  "spread_mean": -0.004,
-  "spread_std": 0.0527,
-  "entry_z_score": 2,
+  "hedge_ratios": [1, -1.4052, -0.9413, 5.8451],
+  "spread_mean": -0.0048,
+  "spread_std": 0.0511,
+  "entry_z_score": 2.1,
   "exit_z_score": 0.5,
   "use_log_prices": true
 }
