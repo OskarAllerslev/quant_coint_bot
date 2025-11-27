@@ -1,10 +1,10 @@
 {
-  "last_updated": "2025-11-26 15:50:29.112462",
-  "tickers": ["CVX", "XOM", "COP"],
-  "hedge_ratios": [1, -1.4052, -0.9413, 5.8451],
+  "last_updated": "2025-11-27 18:19:41.294112",
+  "tickers": ["BTC-USD", "ETH-USD"],
+  "hedge_ratios": [1, -0.2266, -9.722],
   "spread_mean": -0.0048,
-  "spread_std": 0.0511,
-  "entry_z_score": 2.1,
+  "spread_std": 0.0744,
+  "entry_z_score": 2,
   "exit_z_score": 0.5,
   "use_log_prices": true
 }

@@ -4,6 +4,7 @@ library(jsonlite)
 
 # --- 1. SETUP ---
 tickers <- c("CVX", "XOM", "COP") # Energi Sektor Basket
+tickers <- c("BTC-USD", "ETH-USD") # Energi Sektor Basket
 start_date <- Sys.Date() - 365    # 1 års lookback
 config_path <- "config/strategy_params.json"
 
@@ -74,6 +75,6 @@ export_list <- list(
   exit_z_score = 0.5,
   use_log_prices = TRUE # Vigtigt flag da vi regnede på log
 )
-
+base::unlink("config/strategy_params.json")
 write_json(export_list, config_path, pretty = TRUE, auto_unbox = TRUE)
 print(paste("Parametre gemt i", config_path))
