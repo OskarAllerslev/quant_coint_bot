@@ -1,9 +1,9 @@
 {
-  "last_updated": "2025-11-27 18:19:41.294112",
-  "tickers": ["BTC-USD", "ETH-USD"],
-  "hedge_ratios": [1, -0.2266, -9.722],
-  "spread_mean": -0.0048,
-  "spread_std": 0.0744,
+  "last_updated": "2025-11-28 22:06:28.965108",
+  "tickers": ["ETH-USD", "SOL-USD"],
+  "hedge_ratios": [1, -1.0988, -2.5424],
+  "spread_mean": -0.0603,
+  "spread_std": 0.1049,
   "entry_z_score": 2,
   "exit_z_score": 0.5,
   "use_log_prices": true

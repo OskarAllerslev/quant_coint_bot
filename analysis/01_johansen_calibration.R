@@ -3,9 +3,10 @@ library(urca)
 library(jsonlite)
 
 # --- 1. SETUP ---
-tickers <- c("CVX", "XOM", "COP") # Energi Sektor Basket
-tickers <- c("BTC-USD", "ETH-USD") # Energi Sektor Basket
-start_date <- Sys.Date() - 365    # 1 års lookback
+# tickers <- c("CVX", "XOM", "COP") # Energi Sektor Basket
+# tickers <- c("BTC-USD", "ETH-USD") # Energi Sektor Basket
+ tickers <- c("ETH-USD", "SOL-USD") # Energi Sektor Basket
+start_date <- Sys.Date() - 180    # 1 års lookback
 config_path <- "config/strategy_params.json"
 
 print(paste("Henter data for:", paste(tickers, collapse=", ")))

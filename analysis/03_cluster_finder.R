@@ -4,84 +4,110 @@ library(PerformanceAnalytics)
 library(cluster)
 
 # ==============================================================================
-# 1. KONFIGURATION & UNIVERS
+# 1. KONFIGURATION: KRYPTO UNIVERS
 # ==============================================================================
 
+# Vi bruger Yahoo tickers for krypto (format: Ticker-USD)
 tickers <- c(
-  # Energi / Olie
-  "XOM", "CVX", "COP", "SLB", "EOG", "VLO", "MPC", "PSX", "HES", "OXY", "HAL", "BKR",
-  # Tech / Semi
-  "NVDA", "AMD", "INTC", "TSM", "AVGO", "QCOM", "TXN", "MU", "ADI", "LRCX",
-  # Banker
-  "JPM", "BAC", "WFC", "C", "GS", "MS", "USB", "PNC",
-  # Defensive / Consumer
-  "KO", "PEP", "PG", "CL", "COST", "WMT"
+  "BTC-USD", "ETH-USD", "BNB-USD", "SOL-USD", "XRP-USD", "ADA-USD", 
+  "DOGE-USD", "TRX-USD", "DOT-USD", "MATIC-USD", "LTC-USD", "SHIB-USD",
+  "AVAX-USD", "UNI-USD", "LINK-USD", "XLM-USD", "ATOM-USD", "XMR-USD"
 )
 
-# Backtest Parametre
-LOOKBACK_DAYS <- 252
-ENTRY_Z <- 2.0
-EXIT_Z  <- 0.5
+# Krypto er volatilt, så vi kræver skrappere entry, men accepterer hurtigere trades
+LOOKBACK_DAYS <- 180  # Kortere lookback (krypto ændrer sig hurtigt)
+ENTRY_Z <- 2        # Højere krav til entry (større elastik)
+EXIT_Z  <- 0.0
+MAX_HALF_LIFE <- 30   # Vi vil have hurtige trades (under 2 uger)
 
-print(paste("Scanner", length(tickers), "aktier..."))
+print(paste("Scanner", length(tickers), "Krypto-par..."))
+stats <- list(checked=0, passed_johansen=0, passed_all=0)
 
 # ==============================================================================
 # 2. DATA HENTNING
 # ==============================================================================
 
 data_env <- new.env()
-# Hent 3 års data
+# Hent 2 års data (Krypto historie er kortere relevant)
 tryCatch({
-  getSymbols(tickers, src = "yahoo", from = Sys.Date() - (365*3), env = data_env)
+  getSymbols(tickers, src = "yahoo", from = Sys.Date() - (365), env = data_env,
+  periodicity = "5minutes")
 }, error = function(e) { print(paste("Data download fejl:", e)) })
 
-# Rens data
-valid_tickers <- tickers[tickers %in% ls(data_env)]
-prices <- do.call(merge, lapply(valid_tickers, function(t) Ad(get(t, envir = data_env))))
+valid_tickers <- c()
+prices_list <- list()
+
+for(tk in tickers) {
+  if(exists(tk, envir = data_env)) {
+    p <- quantmod::Cl(get(tk, envir = data_env))
+    # Rens for NA og manglende data
+    if(sum(is.na(p)) < 50 && nrow(p) > 500) { 
+       prices_list[[tk]] <- p
+       valid_tickers <- c(valid_tickers, tk)
+    }
+  }
+}
+
+prices <- do.call(merge, prices_list)
 prices <- na.omit(prices)
 colnames(prices) <- valid_tickers
-
-# Log priser til analyse
 log_prices <- log(prices)
 
+print(paste("Valide assets:", length(valid_tickers)))
+
 # ==============================================================================
-# 3. CLUSTERING (Reducer søgefeltet)
+# 3. CLUSTERING (FIND SAMMENHÆNGE)
 # ==============================================================================
 
 print("Kører Clustering...")
-
-# Beregn korrelationsmatrix
 returns <- diff(log_prices)[-1,]
 cor_mat <- cor(returns)
 dist_mat <- as.dist(1 - cor_mat)
 hc <- hclust(dist_mat)
-
-# Løsere threshold (h=0.85) giver større grupper
-groups <- cutree(hc, h = 0.85)
+groups <- cutree(hc, h = 0.5) # Strammere clustering for krypto
 
 print(paste("Fandt", length(unique(groups)), "clusters."))
-print(table(groups)) 
 
 # ==============================================================================
-# 4. JOHANSEN & BACKTEST ENGINE
+# 4. ANALYSE FUNKTION
 # ==============================================================================
 
-test_basket <- function(basket_tickers, data_log_prices) {
+test_crypto_basket <- function(basket_tickers, data_log_prices) {
   
   pair_data <- data_log_prices[, basket_tickers]
   
-  # A. SCREENING
-  jotest_full <- tryCatch({
+  # A. SCREENING (JOHANSEN)
+  jotest <- tryCatch({
     ca.jo(pair_data, type = "trace", K = 2, ecdet = "const")
   }, error = function(e) return(NULL))
   
-  if(is.null(jotest_full)) return(NULL)
+  if(is.null(jotest)) return(NULL)
   
-  # Krav: Test statistic > Critical Value (10%)
-  # Safety check for NA i teststat
-  if(is.na(jotest_full@teststat[2]) || jotest_full@teststat[2] < jotest_full@cval[2, 1]) return(NULL)
+  # Krypto kræver stærkere bevis: 5% level
+  idx <- length(basket_tickers)
+  if(is.na(jotest@teststat[idx]) || jotest@teststat[idx] < jotest@cval[idx, 1]) return(NULL)
   
-  # B. WALK-FORWARD BACKTEST
+  # B. HALF-LIFE
+  w_raw <- jotest@V[,1]
+  w_norm <- w_raw / w_raw[1]
+  weights <- w_norm[1:length(basket_tickers)]
+  intercept <- w_norm[length(basket_tickers)+1]
+  
+  spread_full <- (as.matrix(pair_data) %*% weights) + intercept
+  
+  y_lag <- lag(spread_full, 1)
+  y_diff <- diff(spread_full)
+  reg_data <- na.omit(merge(y_diff, y_lag))
+  
+  if(nrow(reg_data) < 100) return(NULL)
+  
+  ou_model <- lm(reg_data[,1] ~ reg_data[,2])
+  lambda <- -coef(ou_model)[2]
+  half_life <- log(2) / lambda
+  
+  if(is.na(half_life) || lambda <= 0 || half_life > MAX_HALF_LIFE) return(NULL)
+  
+  # C. BACKTEST (Simpel Walk-Forward)
   ep <- endpoints(pair_data, on = "weeks")
   start_idx <- which(ep > LOOKBACK_DAYS)[1]
   if(is.na(start_idx)) return(NULL)
@@ -93,75 +119,58 @@ test_basket <- function(basket_tickers, data_log_prices) {
     train_start <- max(1, train_end - LOOKBACK_DAYS)
     test_start <- ep[i] + 1
     test_end <- ep[i+1]
-    
     if(test_start > test_end) next
     
     d_train <- pair_data[train_start:train_end, ]
     d_test  <- pair_data[test_start:test_end, ]
     
-    # Johansen på træning
+    # Genberegn Johansen
     jo_train <- tryCatch({ ca.jo(d_train, type="trace", K=2, ecdet="const") }, error=function(e) NULL)
     if(is.null(jo_train)) next
     
-    # Udtræk vægte
-    w_raw <- jo_train@V[,1]
-    w_norm <- w_raw / w_raw[1]
-    weights <- w_norm[1:length(basket_tickers)]
-    intercept <- w_norm[length(basket_tickers)+1]
+    w_n <- jo_train@V[,1] / jo_train@V[1,1]
+    ws <- w_n[1:length(basket_tickers)]
+    intc <- w_n[length(basket_tickers)+1]
     
-    # Z-score parametre
-    spr_train <- (as.matrix(d_train) %*% weights) + intercept
+    spr_train <- (as.matrix(d_train) %*% ws) + intc
     mu <- mean(spr_train, na.rm=TRUE)
     sigma <- sd(spr_train, na.rm=TRUE)
-    
-    # Safety Check: Hvis sigma er 0 eller NA, spring over
     if(is.na(sigma) || sigma == 0) next
     
-    # Test Signal
-    spr_test <- (as.matrix(d_test) %*% weights) + intercept
+    spr_test <- (as.matrix(d_test) %*% ws) + intc
     z_test <- (spr_test - mu) / sigma
     
-    # Håndter NA i Z-score
-    if(any(is.na(z_test))) z_test[is.na(z_test)] <- 0
-    
-    # Signal
     sigs <- ifelse(z_test < -ENTRY_Z, 1, ifelse(z_test > ENTRY_Z, -1, 0))
     sig_lag <- lag(xts(sigs, order.by=index(d_test)), 1)
     
-    # Afkast
     ret_test <- diff(d_test)
     ret_test[1,] <- 0
-    port_ret <- (ret_test %*% weights)
+    port_ret <- (ret_test %*% ws)
     
-    strat_ret <- sig_lag * port_ret
-    oos_returns <- rbind(oos_returns, strat_ret)
+    oos_returns <- rbind(oos_returns, sig_lag * port_ret)
   }
   
-  if(length(oos_returns) < 50) return(NULL) # For lidt data
-  
+  if(length(oos_returns) < 50) return(NULL)
   oos_returns <- na.omit(oos_returns)
-  
-  # Beregn Sharpe (med safety check for flad kurve)
-  sharpe <- tryCatch({
-    SharpeRatio.annualized(oos_returns)
-  }, error = function(e) NA)
+  sharpe <- tryCatch({ SharpeRatio.annualized(oos_returns) }, error = function(e) NA)
   
   if(is.na(sharpe)) return(NULL)
   
   return(list(
     Sharpe = as.numeric(sharpe),
+    HalfLife = as.numeric(half_life),
     Tickers = paste(basket_tickers, collapse="/")
   ))
 }
 
 # ==============================================================================
-# 5. EXECUTION LOOP (2, 3, 4 AKTIVER)
+# 5. EXECUTION LOOP
 # ==============================================================================
 
-results <- data.frame(Basket=character(), Sharpe=numeric(), Size=numeric(), stringsAsFactors=FALSE)
+results <- data.frame(Basket=character(), Sharpe=numeric(), HalfLife=numeric(), Size=numeric(), stringsAsFactors=FALSE)
 unique_groups <- unique(groups)
 
-print("Starter scanning af baskets (størrelse 2 til 4)...")
+print("Starter Crypto Scan (Par og Tripler)...")
 
 for(g in unique_groups) {
   cluster_tickers <- names(groups[groups == g])
@@ -169,36 +178,27 @@ for(g in unique_groups) {
   
   if(n_tickers < 2) next
   
-  print(paste("Scanner Cluster", g, "med", n_tickers, "aktier."))
+  print(paste("Klynge", g, ":", n_tickers, "coins"))
   
-  # Begræns til max 4 for at spare tid
-  max_size <- min(n_tickers, 4) 
+  # Max size 3 for crypto
+  max_size <- min(n_tickers, 3)
   
   for(basket_size in 2:max_size) {
-    
-    # Sikkerhed: Hvis klyngen er kæmpe (>12), spring over quad-kombinationer for at spare tid
-    if(n_tickers > 12 && basket_size > 3) {
-       # print("Skipper size 4 i stor klynge")
-       next
-    }
-    
     combos <- combn(cluster_tickers, basket_size)
     num_combos <- ncol(combos)
     
     for(k in 1:num_combos) {
       basket <- combos[, k]
+      stats$checked <- stats$checked + 1
       
-      # Kør testen (med tryCatch så hele loopet ikke crasher på én fejl)
-      res <- tryCatch({
-        test_basket(basket, log_prices)
-      }, error = function(e) return(NULL))
+      res <- tryCatch({ test_crypto_basket(basket, log_prices) }, error = function(e) return(NULL))
       
       if(!is.null(res)) {
-        results <- rbind(results, data.frame(Basket=res$Tickers, Sharpe=res$Sharpe, Size=basket_size))
+        stats$passed_all <- stats$passed_all + 1
+        results <- rbind(results, data.frame(Basket=res$Tickers, Sharpe=res$Sharpe, HalfLife=res$HalfLife, Size=basket_size))
         
-        # Print kun "gode" fund live (Safety Check: !is.na)
-        if(!is.na(res$Sharpe) && res$Sharpe > 1.0) {
-           cat(sprintf("   >>> FUNDET [%d]: %s | Sharpe: %.2f\n", basket_size, res$Tickers, res$Sharpe))
+        if(res$Sharpe > 0) {
+           cat(sprintf("   >>> CRYPTO FUNDET: %s | Sharpe: %.2f | HL: %.1f d\n", res$Tickers, res$Sharpe, res$HalfLife))
         }
       }
     }
@@ -206,21 +206,15 @@ for(g in unique_groups) {
 }
 
 # ==============================================================================
-# 6. RESULTATER
+# 6. RESULTAT
 # ==============================================================================
 
 print("------------------------------------------------")
-print("TOP 15 STRATEGIER (SORTERET EFTER SHARPE):")
-print("------------------------------------------------")
-
 results <- na.omit(results)
 if(nrow(results) > 0) {
   final_ranking <- results[order(-results$Sharpe), ]
   print(head(final_ranking, 15))
-  
-  # Gem
-  write.csv(final_ranking, "analysis/potential_baskets.csv", row.names=FALSE)
-  print("Resultater gemt i 'analysis/potential_baskets.csv'")
+  write.csv(final_ranking, "analysis/crypto_baskets.csv", row.names=FALSE)
 } else {
-  print("Ingen profitable baskets fundet med nuværende parametre.")
+  print("Ingen krypto-kandidater fundet.")
 }
